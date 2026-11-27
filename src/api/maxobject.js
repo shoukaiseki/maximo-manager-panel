@@ -99,7 +99,7 @@ export function importMaxObjects(data) {
 /**
  * 导入对象配置（新模式，走 SKS_MIGRATEAPI_CONFIGUR 脚本）
  * @param {Object} data 纯数据包 {"maxObjects":[...]}
- * @param {Object} params 额外 query 参数 { dmDeploySet: 'true'|'false', ignoreAttributes, ignoreRelationships }
+ * @param {Object} params 额外 query 参数 { dmDeploySet: 'true'|'false', ignoreAttributes, ignoreRelationships, _enableDelete: 'true'|'false' }
  * 响应: {status:'success', message, data:{total,added,updated,skipped,failed,results}} 或 {status:'error', message, errorMessageTrace}
  */
 export function importMaxObjectsConfigur(data, params) {

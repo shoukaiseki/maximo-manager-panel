@@ -91,6 +91,13 @@
           </el-tabs>
         </template>
         <template v-else>
+          <div class="info-toolbar">
+            <span style="margin-right:6px;">语言</span>
+            <el-select v-model="infoDialog.langcode" size="mini" filterable style="width:180px;" @change="reloadLangXml">
+              <el-option v-for="lang in langOptions" :key="lang.code" :label="languageLabel(lang)" :value="lang.code" />
+            </el-select>
+            <el-button size="mini" icon="el-icon-refresh" :loading="infoDialog.loading" @click="reloadLangXml">刷 新</el-button>
+          </div>
           <div v-if="infoDialog.content" ref="infoMonacoContainer" style="height:65vh;border:1px solid #dcdfe6"></div>
           <el-empty v-else-if="!infoDialog.loading" description="暂无内容" />
         </template>
@@ -98,6 +105,7 @@
       <span slot="footer" class="dialog-footer">
         <el-button v-if="canExportZip" type="primary" size="mini" icon="el-icon-download" :loading="zipDownloading" @click="downloadZip">导出 MAFAPPDATA zip</el-button>
         <el-button v-if="canExportXml" type="primary" size="mini" icon="el-icon-download" :loading="xmlDownloading" @click="downloadXml">导出应用XML</el-button>
+        <el-button v-if="infoDialog.mode === 'xml'" type="primary" size="mini" icon="el-icon-document" @click="saveXmlFile">保存XML</el-button>
         <el-button @click="infoDialog.visible = false">关 闭</el-button>
       </span>
     </el-dialog>
@@ -214,6 +222,7 @@
 <script>
 import { getMaxAppXmlList, getMaxAppXmlSource, getMaxAppXmlDetail, exportAppInfo, getAppXmlByLang, importAppInfo, downloadAppZip } from '@/api/maxappxml'
 import AuditPanel from './AuditPanel.vue'
+import { getDefaultLangcode, getLanguageOptions, loadLanguageConfig } from '@/utils/mmp/mmp-config'
 import { sksPageMixin } from "sks-plugin-el-erp/lib/sks-page";
 
 export default {
@@ -249,8 +258,11 @@ export default {
         content: '',
         appInfo: null,
         allLangcode: true,
-        activeTab: 'common'
+        activeTab: 'common',
+        // 当前语言XML 弹窗的语言(默认取全局配置语言)
+        langcode: ''
       },
+      langOptions: [],
       infoEditor: null,
       jsonEditors: {},
       importEditor: null,
@@ -621,6 +633,28 @@ export default {
         this.saveBlob(new Blob([text], { type: 'application/json;charset=utf-8' }), fileName)
       }).catch(() => { /* 取消 */ })
     },
+    // 保存当前语言 XML 到文件, 默认文件名 <应用名>_<语言>.xml
+    saveXmlFile() {
+      const text = this.infoDialog.content
+      if (!text) {
+        this.$message.warning('没有可保存的内容')
+        return
+      }
+      const app = this.infoDialog.app || 'APP'
+      const langcode = this.infoDialog.langcode || getDefaultLangcode() || 'ZH'
+      const defaultName = app + '_' + langcode + '.xml'
+      this.$prompt('请输入文件名', '保存XML到文件', {
+        inputValue: defaultName,
+        confirmButtonText: '保 存',
+        cancelButtonText: '取 消'
+      }).then(({ value }) => {
+        let fileName = (value || '').trim() || defaultName
+        if (!/\.xml$/i.test(fileName)) {
+          fileName += '.xml'
+        }
+        this.saveBlob(new Blob([text], { type: 'application/xml;charset=utf-8' }), fileName)
+      }).catch(() => { /* 取消 */ })
+    },
     loadAppInfo() {
       const app = this.infoDialog.app
       this.infoDialog.loading = true
@@ -702,16 +736,32 @@ export default {
       window.URL.revokeObjectURL(url)
     },
     // === 查看当前语言 XML ===
+    languageLabel(lang) {
+      if (!lang) return ''
+      if (lang.name && lang.name !== lang.code) {
+        return lang.name + '（' + lang.code + '）'
+      }
+      return lang.code
+    },
     showLangXml(row) {
-      const langcode = 'ZH'
       this.infoDialog.mode = 'xml'
-      this.infoDialog.title = '当前语言XML(' + langcode + '): ' + row.APP
+      this.infoDialog.app = row.APP
+      // 默认使用当前设置的语言
+      this.infoDialog.langcode = getDefaultLangcode() || 'ZH'
+      this.infoDialog.visible = true
+      this.reloadLangXml()
+    },
+    // 按弹窗内选择的语言重新获取 XML(切换语言/刷新按钮共用)
+    reloadLangXml() {
+      const app = this.infoDialog.app
+      const langcode = this.infoDialog.langcode || getDefaultLangcode() || 'ZH'
+      this.infoDialog.langcode = langcode
+      this.infoDialog.title = '当前语言XML(' + langcode + '): ' + app
       this.infoDialog.appInfo = null
       this.disposeInfoEditor()
       this.infoDialog.content = ''
       this.infoDialog.loading = true
-      this.infoDialog.visible = true
-      getAppXmlByLang(row.APP, langcode)
+      getAppXmlByLang(app, langcode)
         .then(res => {
           let data = (res && res.data !== undefined) ? res.data : res
           if (typeof data === 'string') {
@@ -720,7 +770,7 @@ export default {
           const xml = (data && data.presentation) ? data.presentation : ''
           if (!xml) {
             this.$message.error('获取当前语言XML失败: ' + ((data && data.message) || '无内容'))
-            this.infoDialog.visible = false
+            this.infoDialog.content = ''
             return
           }
           this.infoDialog.content = this.formatXml(xml)
@@ -730,7 +780,6 @@ export default {
         })
         .catch(err => {
           this.$message.error('获取当前语言XML失败: ' + (err.message || String(err)))
-          this.infoDialog.visible = false
         })
         .finally(() => {
           this.infoDialog.loading = false
@@ -1105,9 +1154,18 @@ export default {
         .finally(() => {
           this.detailLoading = false
         })
+    },
+    // 语言下拉: 复用全局语言缓存
+    initLangOptions() {
+      const apply = () => {
+        this.langOptions = getLanguageOptions()
+      }
+      apply()
+      loadLanguageConfig().then(apply).catch(() => {})
     }
   },
   mounted() {
+    this.initLangOptions()
     if (this.mainTable) {
       this.mainTable.onPageChange = (page, limit) => {
         this.handlePageChange(page, limit)

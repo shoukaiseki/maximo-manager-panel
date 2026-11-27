@@ -7,6 +7,11 @@
     <div class="right-menu">
       <template v-if="device!=='mobile'">
         <div class="layout-actions">
+          <el-tooltip :content="darkTheme ? '切换为亮色主题' : '切换为暗色主题'" effect="dark" placement="bottom">
+            <el-button type="text" class="theme-toggle right-menu-item hover-effect" @click.native="toggleDarkTheme">
+              <i :class="darkTheme ? 'el-icon-sunny' : 'el-icon-moon'" style="font-size: 18px;" />
+            </el-button>
+          </el-tooltip>
           <div class="env-baseurl" :title="currentBaseUrl">{{ currentBaseUrl }}</div>
           <el-tooltip :content="'默认语言: ' + currentLangLabel" effect="dark" placement="bottom">
             <div class="env-lang">{{ currentLangLabel }}</div>
@@ -78,6 +83,7 @@ import RuoYiDoc from '/src/components/RuoYi/Doc'
 import SvgIcon from '/src/components/SvgIcon'
 import EnvSettings from '/src/components/EnvSettings/EnvSettings'
 import { getDefaultLangcode, getLanguageOptions, loadLanguageConfig } from '@/utils/mmp/mmp-config'
+import { toggleTheme } from '@/utils/theme'
 // import { getInfo } from "/src/api/login";
 // import TaskWebSocket from '/src/components/TaskWebSocket/TaskWebSocket'
 
@@ -99,7 +105,9 @@ export default {
       username:'用户身份',
       showSettings: false,
       // 当前语言环境(后端配置对话框中的默认语言)
-      langCode: ''
+      langCode: '',
+      // 是否暗色主题(由 src/utils/theme.js 应用到 html.dark)
+      darkTheme: false
     }
   },
   computed: {
@@ -154,7 +162,13 @@ export default {
     //     }
     // })
   },
+  mounted() {
+    this.darkTheme = document.documentElement.classList.contains('dark')
+  },
   methods: {
+    toggleDarkTheme() {
+      this.darkTheme = toggleTheme()
+    },
     openRepo() {
       window.open('https://gitee.com/shoukaiseki/maximo-manager-panel', '_blank')
     },

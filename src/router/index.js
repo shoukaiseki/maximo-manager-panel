@@ -478,6 +478,12 @@ export const constantRoutes = [
                         component: (resolve) => require(['/src/views/maximo/maxaction/index'], resolve),
                         name: 'MaxAction',
                         meta: { title: '操作管理', icon: 'button', noCache: false }
+                    },
+                    {
+                        path: 'maxvars',
+                        component: (resolve) => require(['/src/views/maximo_v2/maxvars/index'], resolve),
+                        name: 'MaxVars',
+                        meta: { title: '变量管理', icon: 'form', noCache: false }
                     }
                 ]
             }

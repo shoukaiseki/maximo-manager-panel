@@ -70,6 +70,9 @@
       <el-checkbox v-model="importDialog.importMl" class="dm-deploy-checkbox">
         导入多语言数据（对象 DESCRIPTION、属性 TITLE/REMARKS 等 sks:langdata，取消勾选只导入结构）
       </el-checkbox>
+      <el-checkbox v-model="importDialog.enableDelete" class="dm-deploy-checkbox">
+        启用删除字段（JSON 中 delete:true 的属性会实际删除；默认只跳过不删除。delete:true 的行不导入多语言）
+      </el-checkbox>
       <div v-loading="importDialog.loading" element-loading-text="导入中...">
         <div ref="importMonacoContainer" style="height:340px;border:1px solid #dcdfe6"></div>
       </div>
@@ -91,7 +94,7 @@
         <el-tab-pane :label="'列表(' + importDetailDialog.rows.length + ')'" name="list">
           <el-table :data="importDetailDialog.rows" border stripe size="mini" max-height="520">
             <el-table-column prop="label" label="对象 / 记录" min-width="300" show-overflow-tooltip />
-            <el-table-column prop="status" label="状态" width="90">
+            <el-table-column prop="status" label="状态" width="150">
               <template slot-scope="scope">
                 <el-tag v-if="scope.row.status" :type="scope.row.status === 'success' ? 'success' : 'danger'" size="mini">{{ scope.row.status }}</el-tag>
               </template>
@@ -133,7 +136,7 @@ export default {
         keyword: ''
       },
       todoSqlDialog: { visible: false, sql: '', editor: null },
-      importDialog: { visible: false, loading: false, error: '', text: '', dmDeploySet: false, result: null, rawResult: '' },
+      importDialog: { visible: false, loading: false, error: '', text: '', dmDeploySet: false, importMl: true, enableDelete: false, result: null, rawResult: '' },
       importDetailDialog: { visible: false, activeTab: 'list', rows: [] },
       importRawEditor: null,
       importEditor: null,
@@ -263,7 +266,7 @@ select 1 from WFASSIGNMENT
     },
     // ===== 导入对象配置(SKS.AUTOSCRIPT.LIBRARY) =====
     openImportDialog() {
-      this.importDialog = { visible: true, loading: false, error: '', text: '', dmDeploySet: false, importMl: true, result: null, rawResult: '' }
+      this.importDialog = { visible: true, loading: false, error: '', text: '', dmDeploySet: false, importMl: true, enableDelete: false, result: null, rawResult: '' }
     },
     onImportDialogOpened() {
       this.$nextTick(() => {
@@ -332,6 +335,10 @@ select 1 from WFASSIGNMENT
       d.rawResult = ''
       const merged = { total: importData.maxObjects.length, processed: 0, added: 0, updated: 0, deleted: 0, failed: 0, results: [] }
       const importParams = { dmDeploySet: d.dmDeploySet ? 'true' : 'false' }
+      // 勾选: 属性行 delete:true 执行实际删除; 默认 false 安全跳过
+      if (d.enableDelete) {
+        importParams._enableDelete = 'true'
+      }
       // 勾选: 按 sks:langdata 导入所有语言(EN/ZH/JA 等); 取消勾选只导入结构
       if (d.importMl) {
         importParams._allLangcode = 'true'

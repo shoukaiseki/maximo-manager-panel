@@ -12,6 +12,7 @@ import Element from 'element-ui'
 import './assets/styles/element-variables.scss'
 import '@/assets/styles/index.scss' // global css
 import '@/assets/styles/ruoyi.scss' // ruoyi css
+import '@/assets/styles/theme-dark.scss' // 暗色主题(跟随系统)
 import App from './App'
 import store from './store'
 import router from './router'
@@ -80,6 +81,10 @@ Vue.use(Element, {
 
 
 Vue.config.productionTip = false
+
+// 全局主题: 根据 localStorage / 系统设置给 <html> 加 dark 类
+import { initTheme } from '@/utils/theme'
+initTheme()
 
 new Vue({
     el: '#app',

@@ -121,6 +121,7 @@
       <span slot="footer" class="dialog-footer">
         <el-button v-if="canExportZip" type="primary" size="mini" icon="el-icon-download" :loading="zipDownloading" @click="downloadZip">导出 MAFAPPDATA zip</el-button>
         <el-button v-if="canExportXml" type="primary" size="mini" icon="el-icon-download" :loading="xmlDownloading" @click="downloadXml">导出应用XML</el-button>
+        <el-button v-if="infoDialog.mode === 'xml'" type="primary" size="mini" icon="el-icon-document" @click="saveXmlFile">保存XML</el-button>
         <el-button @click="infoDialog.visible = false">关 闭</el-button>
       </span>
     </el-dialog>
@@ -761,6 +762,28 @@ export default {
           fileName += '.json'
         }
         this.saveBlob(new Blob([text], { type: 'application/json;charset=utf-8' }), fileName)
+      }).catch(() => { /* 取消 */ })
+    },
+    // 保存当前语言 XML 到文件, 默认文件名 <应用名>_<语言>.xml
+    saveXmlFile() {
+      const text = this.infoDialog.content
+      if (!text) {
+        this.$message.warning('没有可保存的内容')
+        return
+      }
+      const app = this.infoDialog.app || 'APP'
+      const langcode = this.infoDialog.langcode || getDefaultLangcode() || 'ZH'
+      const defaultName = app + '_' + langcode + '.xml'
+      this.$prompt('请输入文件名', '保存XML到文件', {
+        inputValue: defaultName,
+        confirmButtonText: '保 存',
+        cancelButtonText: '取 消'
+      }).then(({ value }) => {
+        let fileName = (value || '').trim() || defaultName
+        if (!/\.xml$/i.test(fileName)) {
+          fileName += '.xml'
+        }
+        this.saveBlob(new Blob([text], { type: 'application/xml;charset=utf-8' }), fileName)
       }).catch(() => { /* 取消 */ })
     },
     loadAppInfo() {
