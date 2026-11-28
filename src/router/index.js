@@ -348,6 +348,12 @@ export const constantRoutes = [
                 meta: { title: '字段查询', icon: 'tickets', noCache: false }
             },
             {
+                path: 'attrcfg',
+                component: (resolve) => require(['/src/views/maximo_v2/maxattrcfg/index'], resolve),
+                name: 'MaxAttrCfgList',
+                meta: { title: '字段查询(cfg)', icon: 'tickets', noCache: false }
+            },
+            {
                 path: 'querydb',
                 component: (resolve) => require(['/src/views/maximo/querydb/querydb'], resolve),
                 name: 'QueryDb',

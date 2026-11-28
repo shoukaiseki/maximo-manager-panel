@@ -122,7 +122,7 @@
     </el-card>
 
     <!-- 多语言维护弹窗 -->
-    <el-dialog :title="editor.isNew ? '新增标签' : '维护标签多语言'" :visible.sync="editor.visible" width="760px" top="6vh" :close-on-click-modal="false">
+    <el-dialog :title="editor.isNew ? '新增标签' : '维护标签多语言'" :visible.sync="editor.visible" width="760px" top="6vh" :close-on-click-modal="false" @closed="disposeEditorJsonMonaco">
       <el-form :model="editor" label-width="90px" size="small">
         <el-form-item label="APP">
           <el-input v-model="editor.app" :disabled="!editor.isNew" placeholder="应用名称，如 IBM_VENDORAPPLY" />
@@ -143,6 +143,28 @@
           <el-input v-model="lang.value" type="textarea" :rows="5" :placeholder="lang.code + ' 译文'" />
         </el-tab-pane>
       </el-tabs>
+      <!-- JSON 预览/编辑: 默认收起, 首次展开按当前表单生成 -->
+      <el-collapse v-model="editor.collapse" class="editor-json-collapse" @change="handleEditorCollapse">
+        <el-collapse-item name="json">
+          <template slot="title">
+            <span class="editor-json-title">JSON 预览/编辑</span>
+          </template>
+          <div class="editor-json-toolbar">
+            <el-tooltip content="根据对话框内填写的内容更新 JSON" placement="top">
+              <el-button size="mini" type="primary" plain icon="el-icon-caret-bottom" @click="syncJsonFromForm">更新JSON</el-button>
+            </el-tooltip>
+            <el-tooltip content="根据 JSON 内容更新对话框内的输入框和其他属性" placement="top">
+              <el-button size="mini" type="success" plain icon="el-icon-caret-top" @click="applyJsonToForm">应用到表单</el-button>
+            </el-tooltip>
+            <el-button size="mini" icon="el-icon-copy-document" @click="copyEditorJson">复制当前JSON</el-button>
+          </div>
+          <el-tabs v-model="editor.jsonTab" @tab-click="onEditorJsonTabChange">
+            <el-tab-pane label="单对象JSON" name="single" />
+            <el-tab-pane label="可导入JSON" name="importable" />
+          </el-tabs>
+          <div ref="editorJsonMonacoRef" class="monaco-container editor-json-monaco" />
+        </el-collapse-item>
+      </el-collapse>
       <span slot="footer" class="dialog-footer">
         <el-button @click="editor.visible = false">取 消</el-button>
         <el-button type="primary" :loading="editor.saving" @click="saveEditor">保 存</el-button>
@@ -348,7 +370,14 @@ export default {
         id: '',
         property: '',
         activeLang: 'ZH',
-        languages: []
+        languages: [],
+        // JSON 预览/编辑
+        collapse: [],
+        jsonTab: 'single',
+        jsonSingle: '',
+        jsonImportable: '',
+        jsonReady: false,
+        jsonMonaco: null
       },
       // 导入
       importDialog: {
@@ -649,7 +678,13 @@ export default {
         id: '',
         property: 'label',
         activeLang: this.defaultBaseLang(),
-        languages: this.buildLanguageTabs(null)
+        languages: this.buildLanguageTabs(null),
+        collapse: [],
+        jsonTab: 'single',
+        jsonSingle: '',
+        jsonImportable: '',
+        jsonReady: false,
+        jsonMonaco: null
       }
     },
     openEditDialog(row) {
@@ -663,7 +698,13 @@ export default {
         id: row.ID,
         property: row.PROPERTY,
         activeLang: tabs.some(tab => tab.code === preferred) ? preferred : (tabs[0] ? tabs[0].code : 'EN'),
-        languages: tabs
+        languages: tabs,
+        collapse: [],
+        jsonTab: 'single',
+        jsonSingle: '',
+        jsonImportable: '',
+        jsonReady: false,
+        jsonMonaco: null
       }
       getMaxLabelDetail({
         app: row.APP,
@@ -726,6 +767,151 @@ export default {
       if (status === 'success') return 'success'
       if (status === 'skipped') return 'info'
       return 'danger'
+    },
+    // ==================== 维护弹窗 JSON 面板 ====================
+    handleEditorCollapse(names) {
+      const opened = Array.isArray(names) ? names.indexOf('json') >= 0 : names === 'json'
+      if (opened && !this.editor.jsonReady) {
+        this.syncJsonFromForm(true)
+      }
+      if (opened) {
+        this.$nextTick(() => {
+          this.ensureEditorJsonMonaco()
+        })
+      }
+    },
+    ensureEditorJsonMonaco() {
+      const el = this.$refs.editorJsonMonacoRef
+      if (!el) {
+        return
+      }
+      if (!this.editor.jsonMonaco) {
+        this.editor.jsonMonaco = this.createJsonEditor(el, false, this.currentEditorJson())
+        this.editor.jsonMonaco.onDidChangeModelContent(() => {
+          const value = this.editor.jsonMonaco.getValue()
+          if (this.editor.jsonTab === 'importable') {
+            this.editor.jsonImportable = value
+          } else {
+            this.editor.jsonSingle = value
+          }
+        })
+      } else {
+        this.editor.jsonMonaco.setValue(this.currentEditorJson())
+      }
+      this.$nextTick(() => {
+        if (this.editor.jsonMonaco) {
+          this.editor.jsonMonaco.layout()
+        }
+      })
+    },
+    disposeEditorJsonMonaco() {
+      if (this.editor.jsonMonaco) {
+        this.editor.jsonMonaco.dispose()
+        this.editor.jsonMonaco = null
+      }
+      this.editor.jsonReady = false
+    },
+    currentEditorJson() {
+      return this.editor.jsonTab === 'importable' ? this.editor.jsonImportable : this.editor.jsonSingle
+    },
+    onEditorJsonTabChange() {
+      this.$nextTick(() => {
+        if (this.editor.jsonMonaco) {
+          this.editor.jsonMonaco.setValue(this.currentEditorJson())
+        }
+      })
+    },
+    // 表单内容 => 单行对象(含 sks:langdata)
+    buildEditorRow() {
+      const e = this.editor
+      const row = { APP: e.app, ID: e.id, PROPERTY: e.property }
+      const values = {}
+      e.languages.forEach(lang => {
+        const text = String(lang.value === null || lang.value === undefined ? '' : lang.value)
+        if (text.trim() !== '') {
+          values[lang.code] = text
+        }
+      })
+      if (Object.keys(values).length > 0) {
+        row['sks:langdata'] = { VALUE: values }
+        const base = this.defaultBaseLang()
+        row.VALUE = values[base] !== undefined ? values[base] : values[Object.keys(values)[0]]
+      } else {
+        row.VALUE = ''
+      }
+      return row
+    },
+    syncJsonFromForm(silent) {
+      const row = this.buildEditorRow()
+      this.editor.jsonSingle = JSON.stringify(row, null, 2)
+      this.editor.jsonImportable = JSON.stringify({ maxlabelsList: [row] }, null, 2)
+      this.editor.jsonReady = true
+      if (this.editor.jsonMonaco) {
+        this.editor.jsonMonaco.setValue(this.currentEditorJson())
+      }
+      if (!silent) {
+        this.$message.success('已根据表单内容更新 JSON')
+      }
+    },
+    applyJsonToForm() {
+      const text = this.currentEditorJson()
+      if (!text || !text.trim()) {
+        this.$message.warning('JSON 内容为空，请先填写或点击「更新JSON」')
+        return
+      }
+      let parsed
+      try {
+        parsed = JSON.parse(text)
+      } catch (e) {
+        this.$message.error('JSON 解析失败: ' + (e.message || String(e)))
+        return
+      }
+      if (parsed && Array.isArray(parsed.maxlabelsList)) {
+        parsed = parsed.maxlabelsList[0]
+      } else if (Array.isArray(parsed)) {
+        parsed = parsed[0]
+      }
+      if (!parsed || typeof parsed !== 'object') {
+        this.$message.error('JSON 结构不正确，需为单个标签对象或 {maxlabelsList:[...]}')
+        return
+      }
+      const e = this.editor
+      if (e.isNew) {
+        if (parsed.APP !== undefined) e.app = String(parsed.APP || '')
+        if (parsed.ID !== undefined) e.id = String(parsed.ID || '')
+        if (parsed.PROPERTY !== undefined) e.property = String(parsed.PROPERTY || '')
+      }
+      const tabs = e.languages.map(tab => ({ code: tab.code, label: tab.label, value: tab.value }))
+      const langdata = (parsed['sks:langdata'] && parsed['sks:langdata'].VALUE) || {}
+      Object.keys(langdata).forEach(lang => {
+        const code = String(lang).toUpperCase()
+        let tab = tabs.filter(item => item.code === code)[0]
+        if (!tab) {
+          tab = { code, label: this.languageLabelByCode(code), value: '' }
+          tabs.push(tab)
+        }
+        tab.value = langdata[lang] === null || langdata[lang] === undefined ? '' : String(langdata[lang])
+      })
+      // 无 sks:langdata 时按 VALUE 写入默认语言
+      if (Object.keys(langdata).length === 0 && parsed.VALUE !== undefined && parsed.VALUE !== null && String(parsed.VALUE) !== '') {
+        const base = this.defaultBaseLang()
+        let tab = tabs.filter(item => item.code === base)[0]
+        if (!tab) {
+          tab = { code: base, label: this.languageLabelByCode(base), value: '' }
+          tabs.push(tab)
+        }
+        tab.value = String(parsed.VALUE)
+      }
+      e.languages = tabs
+      this.$message.success('已按 JSON 更新对话框内容')
+    },
+    copyEditorJson() {
+      const text = this.currentEditorJson()
+      if (!text) {
+        this.$message.warning('JSON 内容为空')
+        return
+      }
+      this.copyText(text, 'JSON 已复制')
     },
     // ==================== 导入 ====================
     openImportDialog() {
@@ -1226,5 +1412,23 @@ export default {
 .export-total {
   color: #909399;
   font-size: 12px;
+}
+.editor-json-collapse {
+  margin-top: 8px;
+  border-top: 1px solid #ebeef5;
+  border-bottom: none;
+}
+.editor-json-title {
+  font-weight: 600;
+  font-size: 13px;
+}
+.editor-json-toolbar {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  margin-bottom: 8px;
+}
+.editor-json-monaco {
+  height: 260px;
 }
 </style>
