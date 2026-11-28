@@ -426,6 +426,12 @@ export const constantRoutes = [
                 meta: { title: 'DB2锁表', icon: 'lock', noCache: false }
             },
             {
+                path: 'dbconnpool',
+                component: (resolve) => require(['/src/views/maximo/dbconnpool/index'], resolve),
+                name: 'DbConnPool',
+                meta: { title: '数据库连接池', icon: 'server', noCache: false }
+            },
+            {
                 path: 'tablestats',
                 component: (resolve) => require(['/src/views/maximo/tablestats/index'], resolve),
                 name: 'TableStats',

@@ -535,6 +535,11 @@ export default {
       if (!langValues) return ''
       return langValues[code] || ''
     },
+    // 后端全局配置的默认语言(不取浏览器/localStorage 偏好)
+    backendDefaultLang() {
+      const configured = getLanguageConfig() || {}
+      return configured.mmpDefaultLang || configured.baseLanguage || 'EN'
+    },
     propertyLabel(code) {
       const key = String(code || '').toLowerCase()
       const opt = this.propertyOptions.filter(o => o.value === key)[0]
@@ -1123,7 +1128,8 @@ export default {
         }
       }
       this.exportDialog.loading = true
-      exportMaxLabels(params, { langcode: this.queryLang, allLangcode: this.exportDialog.allLangcode }).then(res => {
+      // 导出语言取后端全局配置的默认语言, 不跟随搜索语言
+      exportMaxLabels(params, { langcode: this.backendDefaultLang(), allLangcode: this.exportDialog.allLangcode }).then(res => {
         const result = this.parseScriptResponse(res)
         const list = (result && result.maxlabelsList) || []
         if (this.exportDialog.withUuid) {
