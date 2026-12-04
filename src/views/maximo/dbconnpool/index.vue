@@ -8,6 +8,8 @@
         </div>
         <div class="header-actions">
           <span v-if="collectedAt" class="collected-at">采集时间：{{ collectedAt }}</span>
+          <el-button size="mini" :loading="freeing" :disabled="selectedRows.length === 0" @click="freeSelected(true)">试运行(DryRun)</el-button>
+          <el-button type="danger" size="mini" icon="el-icon-close" :loading="freeing" :disabled="selectedRows.length === 0" @click="freeSelected(false)">回收选中连接</el-button>
           <el-button type="primary" icon="el-icon-refresh" size="mini" :loading="loading" @click="loadData">刷新</el-button>
         </div>
       </div>
@@ -59,7 +61,9 @@
         border
         stripe
         size="mini"
-        style="width: 100%">
+        style="width: 100%"
+        @selection-change="handleSelectionChange">
+        <el-table-column type="selection" width="45" align="center" />
         <el-table-column prop="conRefId" label="连接引用ID" width="120" />
         <el-table-column prop="loginUserName" label="登录用户" min-width="170" show-overflow-tooltip>
           <template slot-scope="scope">{{ scope.row.loginUserName || '-' }}</template>
@@ -85,13 +89,15 @@
 </template>
 
 <script>
-import { listDbConnPool } from '@/api/dbconnpool'
+import { listDbConnPool, freeDbConnections } from '@/api/dbconnpool'
 
 export default {
   name: 'DbConnPool',
   data() {
     return {
       loading: false,
+      freeing: false,
+      selectedRows: [],
       summary: {},
       list: [],
       warning: '',
@@ -127,6 +133,76 @@ export default {
         this.$message.error('查询连接池失败: ' + (err.message || String(err)))
       }).finally(() => {
         this.loading = false
+      })
+    },
+    handleSelectionChange(rows) {
+      this.selectedRows = rows || []
+    },
+    // dryRun=true 只匹配不回收; false 时二次确认后执行 freeConnection
+    freeSelected(dryRun) {
+      const ids = this.selectedRows
+        .map(row => row.conRefId)
+        .filter(id => id !== null && id !== undefined && String(id) !== '')
+      if (ids.length === 0) {
+        this.$message.warning('选中记录缺少 conRefId')
+        return
+      }
+      if (dryRun) {
+        this.doFree(ids, true)
+        return
+      }
+      this.$confirm('确认回收选中的 ' + ids.length + ' 个连接？将递减引用计数并归还连接池，当前请求自身连接会被跳过。', '回收连接', {
+        type: 'warning',
+        confirmButtonText: '确认回收',
+        cancelButtonText: '取消'
+      }).then(() => {
+        this.doFree(ids, false)
+      }).catch(() => {})
+    },
+    doFree(ids, dryRun) {
+      this.freeing = true
+      freeDbConnections(ids, { dryRun }).then(res => {
+        const body = (res && res.data) || {}
+        if (body.status === 'error') {
+          this.$message.error(body.message || '回收连接失败')
+          return
+        }
+        const data = body.data || {}
+        this.showFreeResult(data, dryRun)
+        if (!dryRun && (data.freed || []).length > 0) {
+          this.loadData()
+        }
+      }).catch(err => {
+        this.$message.error('回收连接失败: ' + (err.message || String(err)))
+      }).finally(() => {
+        this.freeing = false
+      })
+    },
+    showFreeResult(data, dryRun) {
+      const freed = data.freed || []
+      const failed = data.failed || []
+      const skipped = data.skippedSelf || []
+      const notFound = data.notFound || []
+      const matched = data.matched || []
+      const lines = [
+        '请求 ' + (data.requested || []).length + ' 个，匹配 ' + matched.length + ' 个',
+        (dryRun ? '可回收' : '已回收') + ' ' + freed.length + ' 个',
+        '跳过(当前请求自身) ' + skipped.length + ' 个',
+        '不存在 ' + notFound.length + ' 个',
+        '失败 ' + failed.length + ' 个'
+      ]
+      if (failed.length > 0) {
+        lines.push('')
+        failed.forEach(item => {
+          lines.push('conRefId ' + item.conRefId + ': ' + (item.message || '未知错误'))
+        })
+      }
+      if (notFound.length > 0) {
+        lines.push('不存在的 conRefId: ' + notFound.join(', '))
+      }
+      this.$alert(lines.join('<br/>'), dryRun ? '试运行结果' : '回收结果', {
+        dangerouslyUseHTMLString: true,
+        type: failed.length > 0 ? 'warning' : 'success'
       })
     },
     formatTime(value) {

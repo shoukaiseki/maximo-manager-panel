@@ -91,17 +91,19 @@ public class AutoScriptController {
     }
 
     /**
-     * 脚本历史记录列表（支持脚本名/描述/创建人/脚本内容模糊过滤 + 分页 + 自定义where）
-     * GET /autoscript/history?autoscript=&description=&createperson=&source=&pageNum=1&pageSize=20&where=
+     * 脚本历史记录列表（支持脚本名/描述/创建人/脚本内容模糊过滤 + 分页 + 自定义where + 历史类型）
+     * GET /autoscript/history?autoscript=&description=&createperson=&source=&historyType=&pageNum=1&pageSize=20&where=
+     * historyType: all(默认) / manual(修改历史) / crontask(定时任务备份, ALIASNAME='_crontask_')
      */
     @Mapping(value = "/autoscript/history", method = MethodType.GET)
     public RestResult<Map<String, Object>> history(
             String autoscript, String description, String createperson, String source,
+            String historyType,
             @Param(defaultValue = "1") int pageNum,
             @Param(defaultValue = "20") int pageSize,
             String where) {
         Map<String, Object> data = autoScriptService.queryAutoScriptHistory(
-                autoscript, description, createperson, source, pageNum, pageSize, where);
+                autoscript, description, createperson, source, historyType, pageNum, pageSize, where);
         return RestResult.ok(data);
     }
 

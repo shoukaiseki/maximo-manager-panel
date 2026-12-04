@@ -11,9 +11,15 @@
         </div>
       </div>
 
+      <el-tabs v-model="historyType" class="history-type-tabs" @tab-click="handleQuery">
+        <el-tab-pane label="全部" name="all" />
+        <el-tab-pane label="修改历史" name="manual" />
+        <el-tab-pane label="定时任务备份" name="crontask" />
+      </el-tabs>
+
       <el-form :model="formData" ref="queryForm" :inline="true" label-width="80px" @submit.native.prevent>
         <el-form-item label="脚本名称">
-          <el-input v-model="formData.autoscript" placeholder="AUTOSCRIPT 模糊搜索" clearable @keyup.enter.native="handleQuery" style="width:200px" />
+          <el-input v-model="formData.autoscript" placeholder="模糊搜索，=APPBEAN.IBM_RL 精确" clearable @keyup.enter.native="handleQuery" style="width:200px" />
         </el-form-item>
         <el-form-item label="脚本描述">
           <el-input v-model="formData.description" placeholder="DESCRIPTION 模糊搜索" clearable @keyup.enter.native="handleQuery" style="width:200px" />
@@ -31,33 +37,30 @@
       </el-form>
 
       <div class="result-panel">
-        <el-table :data="list" border style="width:100%" v-loading="loading">
-          <el-table-column prop="AUTOSCRIPT" label="脚本名称" min-width="160">
-            <template slot-scope="scope">
-              <el-link type="primary" :underline="false" @click="showDetail(scope.row)">{{ scope.row.AUTOSCRIPT }}</el-link>
-            </template>
-          </el-table-column>
-          <el-table-column prop="VERSION" label="版本" width="90" />
-          <el-table-column prop="DESCRIPTION" label="描述" min-width="180" show-overflow-tooltip />
-          <el-table-column prop="ALIASNAME" label="推送人别名" width="120" />
-          <el-table-column prop="HOSTNAME" label="主机名" width="130" />
-          <el-table-column prop="CREATEPERSON" label="创建人" width="120" />
-          <el-table-column prop="CREATETIME" label="创建时间" width="160">
-            <template slot-scope="scope">{{ parseTime(scope.row.CREATETIME) }}</template>
-          </el-table-column>
-          <el-table-column label="操作" width="100" fixed="right">
-            <template slot-scope="scope">
-              <el-button type="text" size="small" @click="showDetail(scope.row)">详情</el-button>
-            </template>
-          </el-table-column>
-        </el-table>
-
-        <pagination v-show="total > 0"
-          :total="total"
-          :page.sync="pageNum"
-          :limit.sync="pageSize"
-          @pagination="fetchList"
-        />
+        <SksTable
+          width="100%"
+          :showTableColumnButton="true"
+          :showRefreshButton="false"
+          :mainTable="mainTable"
+          :visibleTop="true"
+          :highlight-current-row="true"
+          @rowClickAfter="handleRowClick"
+          @refresh="fetchList">
+          <template slot="tableColumnList-after">
+            <el-table-column label="操作" width="100" fixed="right">
+              <template slot-scope="scope">
+                <el-button type="text" size="small" @click.stop="showDetail(scope.row)">详情</el-button>
+              </template>
+            </el-table-column>
+          </template>
+          <template slot="none-AUTOSCRIPT" slot-scope="scope">
+            <el-link type="primary" :underline="false" @click.stop="showDetail(scope.row)">{{ scope.row.AUTOSCRIPT }}</el-link>
+          </template>
+          <template slot="none-CREATETIME" slot-scope="scope">
+            {{ formatCreateTime(scope.row.CREATETIME) }}
+          </template>
+          <template slot="default"></template>
+        </SksTable>
         <el-empty v-if="!loading && total === 0 && hasSearched" description="暂无查询结果" />
         <el-empty v-if="!loading && total === 0 && !hasSearched" description="请输入关键词后点击搜索" />
       </div>
@@ -90,6 +93,7 @@
 
 <script>
 import { getAutoScriptHistory, getAutoScriptHistoryDetail } from '@/api/autoscript'
+import { sksPageMixin } from 'sks-plugin-el-erp/lib/sks-page'
 import { parseTime } from '@/utils/ruoyi'
 import { stringTrim } from '@/utils/sks'
 import SavedQueryPanel from '@/views/components/SavedQueryPanel.vue'
@@ -125,14 +129,15 @@ export default {
   components: {
     SavedQueryPanel
   },
+  mixins: [
+    sksPageMixin
+  ],
   data() {
     return {
       loading: false,
       hasSearched: false,
-      list: [],
       total: 0,
-      pageNum: 1,
-      pageSize: 20,
+      historyType: 'manual',
       formData: { autoscript: '', description: '', createperson: '', source: '' },
       detailDialog: { visible: false, name: '', loading: false },
       detailData: {},
@@ -155,16 +160,90 @@ export default {
     const autoscript = this.$route.query && this.$route.query.autoscript
     if (autoscript) {
       this.formData.autoscript = String(autoscript)
+    }
+  },
+  mounted() {
+    if (this.mainTable) {
+      this.mainTable.onPageChange = (page, limit) => {
+        this.handlePageChange(page, limit)
+      }
+    }
+    if (this.formData.autoscript) {
       this.handleQuery()
     }
   },
   methods: {
+    initMainTableParam() {
+      return {
+        ownerName: 'IBM_AUTOSCRIPT_HISTORY',
+        uniqueId: 'autoscript-history',
+        sksAppName: 'autoscript-history',
+        tableColumnListEnable: true,
+        showPagination: true,
+        showTable: true,
+        showAllColumnButton: true,
+        showTablePropName: false,
+        serverPagination: true,
+        total: 0,
+        queryParams: {
+          pageNum: 1,
+          pageSize: 20
+        },
+        tableColumnList:
+          this.sksUtils.newTableColumnList([
+            { prop: 'AUTOSCRIPT', label: '脚本名称', minWidth: 180, htmlType: 'none' },
+            { prop: 'VERSION', label: '版本', width: 90 },
+            { prop: 'DESCRIPTION', label: '描述', minWidth: 180 },
+            { prop: 'ALIASNAME', label: '推送人别名', width: 120 },
+            { prop: 'HOSTNAME', label: '主机名', width: 130 },
+            { prop: 'CREATEPERSON', label: '创建人', width: 120 },
+            { prop: 'CREATETIME', label: '创建时间', width: 170, htmlType: 'none' },
+            // 以下字段默认隐藏，"显示所有列"后可见
+            { prop: 'IBM_AUTOSCRIPT_HISTORYID', label: '历史记录ID', width: 120, visible: false },
+            { prop: 'HASLD', label: '具有详细描述', width: 100, visible: false },
+            { prop: 'SCRIPTLANGUAGE', label: '脚本语言', width: 100, visible: false },
+            { prop: 'STATUS', label: '状态', width: 80, visible: false },
+            { prop: 'SCHEDULEDSTATUS', label: '已调度状态', width: 90, visible: false },
+            { prop: 'COMMENTS', label: '注释', minWidth: 150, visible: false },
+            { prop: 'OWNERID', label: '所有者', minWidth: 120, visible: false },
+            { prop: 'OWNERNAME', label: '姓名', minWidth: 100, visible: false },
+            { prop: 'OWNERPHONE', label: '电话', minWidth: 110, visible: false },
+            { prop: 'OWNEREMAIL', label: '电子邮件', minWidth: 150, visible: false },
+            { prop: 'OWNER', label: '所有者人员', minWidth: 120, visible: false },
+            { prop: 'CREATEDBYID', label: '创建者', minWidth: 120, visible: false },
+            { prop: 'CREATEDBY', label: '创建人', minWidth: 100, visible: false },
+            { prop: 'CREATEDDATE', label: '创建日期', width: 160, visible: false },
+            { prop: 'CHANGEBY', label: '变更人', minWidth: 100, visible: false },
+            { prop: 'CHANGEDATE', label: '变更日期', width: 160, visible: false },
+            { prop: 'STATUSDATE', label: '状态日期', width: 160, visible: false },
+            { prop: 'CATEGORY', label: '类型', minWidth: 100, visible: false },
+            { prop: 'ACTION', label: '操作', width: 80, visible: false },
+            { prop: 'ACTIVE', label: '活动', width: 60, visible: false },
+            { prop: 'USERDEFINED', label: '用户定义', width: 80, visible: false },
+            { prop: 'LOGLEVEL', label: '日志级别', width: 90, visible: false },
+            { prop: 'INTERFACE', label: '是接口', width: 80, visible: false },
+            { prop: 'LANGCODE', label: '语言代码', width: 90, visible: false },
+            { prop: 'ORGID', label: '组织', minWidth: 100, visible: false },
+            { prop: 'SITEID', label: '地点', minWidth: 100, visible: false },
+            { prop: 'AUTOSCRIPTID', label: '唯一标识', minWidth: 120, visible: false },
+            { prop: 'IBM_PACKAGEPATH', label: '包路径', minWidth: 140, visible: false },
+            { prop: 'ROWSTAMP', label: '行时间戳', width: 110, visible: false }
+          ]),
+        queryParamsColumnListEnable: false,
+        queryParamsColumnList: []
+      }
+    },
     getCustomWhere() {
       return this.$refs.savedQuery ? this.$refs.savedQuery.getWhere() : ''
     },
     handleQuery() {
       this.hasSearched = true
-      this.pageNum = 1
+      this.mainTable.queryParams.pageNum = 1
+      this.fetchList()
+    },
+    handlePageChange(page, limit) {
+      this.mainTable.queryParams.pageNum = page
+      this.mainTable.queryParams.pageSize = limit
       this.fetchList()
     },
     fetchList() {
@@ -175,15 +254,18 @@ export default {
         description: trim(this.formData.description),
         createperson: trim(this.formData.createperson),
         source: trim(this.formData.source),
-        pageNum: this.pageNum,
-        pageSize: this.pageSize,
+        historyType: this.historyType === 'all' ? undefined : this.historyType,
+        pageNum: this.mainTable.queryParams.pageNum,
+        pageSize: this.mainTable.queryParams.pageSize,
         where: this.getCustomWhere() || undefined
       }).then(res => {
         if (res.code === 200 && res.data) {
-          this.list = res.data.rows || []
+          this.mainTable.list = res.data.rows || []
+          this.mainTable.total = res.data.total || 0
           this.total = res.data.total || 0
         } else {
-          this.list = []
+          this.mainTable.list = []
+          this.mainTable.total = 0
           this.total = 0
           this.$message.error(res.message || '查询失败')
         }
@@ -196,11 +278,18 @@ export default {
     resetForm() {
       this.formData = { autoscript: '', description: '', createperson: '', source: '' }
       this.hasSearched = false
-      this.list = []
+      this.mainTable.list = []
+      this.mainTable.total = 0
       this.total = 0
-      this.pageNum = 1
+      this.mainTable.queryParams.pageNum = 1
       this.savedWhere = ''
       if (this.$refs.savedQuery) this.$refs.savedQuery.clear()
+    },
+    handleRowClick(row) {
+      // 点击行不做特殊处理
+    },
+    formatCreateTime(val) {
+      return val === null || val === undefined || val === '' ? '' : parseTime(val)
     },
     showDetail(row) {
       this.detailDialog.visible = true
@@ -335,5 +424,8 @@ export default {
 }
 .detail-row {
   flex-wrap: wrap;
+}
+.history-type-tabs {
+  margin-top: -6px;
 }
 </style>

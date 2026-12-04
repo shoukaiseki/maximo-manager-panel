@@ -481,13 +481,30 @@ public class AutoScriptService {
     /**
      * 查询脚本历史记录列表（支持脚本名/描述/创建人模糊过滤 + 分页）
      */
-    public Map<String, Object> queryAutoScriptHistory(String autoscript, String description, String createperson, String source, int pageNum, int pageSize, String where) {
+    public Map<String, Object> queryAutoScriptHistory(String autoscript, String description, String createperson, String source,
+                                                      String historyType, int pageNum, int pageSize, String where) {
         StringBuilder whereSql = new StringBuilder(" WHERE 1=1");
         List<Object> params = new ArrayList<>();
 
+        // 历史类型: crontask=定时任务备份(ALIASNAME='_crontask_'), manual=修改历史(其余, 含 NULL)
+        // 用 UPPER(TRIM()) 兼容大小写与首尾空格
+        if ("crontask".equalsIgnoreCase(historyType)) {
+            whereSql.append(" AND UPPER(TRIM(H.ALIASNAME)) = '_CRONTASK_'");
+        } else if ("manual".equalsIgnoreCase(historyType)) {
+            whereSql.append(" AND (H.ALIASNAME IS NULL OR UPPER(TRIM(H.ALIASNAME)) <> '_CRONTASK_')");
+        }
+
         if (autoscript != null && !autoscript.trim().isEmpty()) {
-            whereSql.append(" AND H.AUTOSCRIPT LIKE ?");
-            params.add("%" + autoscript.trim().toUpperCase() + "%");
+            // 支持 =APPBEAN.IBM_RL 精确匹配, 否则模糊搜索
+            String scriptName = autoscript.trim();
+            if (scriptName.startsWith("=")) {
+                // 精确匹配: 兼容 CHAR 补空格/大小写
+                whereSql.append(" AND UPPER(TRIM(H.AUTOSCRIPT)) = ?");
+                params.add(scriptName.substring(1).trim().toUpperCase());
+            } else {
+                whereSql.append(" AND H.AUTOSCRIPT LIKE ?");
+                params.add("%" + scriptName.toUpperCase() + "%");
+            }
         }
         if (description != null && !description.trim().isEmpty()) {
             whereSql.append(" AND H.DESCRIPTION LIKE ?");

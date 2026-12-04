@@ -184,6 +184,11 @@
     <!-- 历史记录弹窗 -->
     <el-dialog :title="'历史记录: ' + historyDialog.name" :visible.sync="historyDialog.visible" width="80%" top="5vh">
       <div v-loading="historyDialog.loading">
+        <el-tabs v-model="historyDialog.historyType" @tab-click="handleHistoryTabChange">
+          <el-tab-pane label="全部" name="all" />
+          <el-tab-pane label="修改历史" name="manual" />
+          <el-tab-pane label="定时任务备份" name="crontask" />
+        </el-tabs>
         <el-table :data="historyDialog.list" border style="width:100%" v-if="historyDialog.list.length > 0">
           <el-table-column prop="VERSION" label="版本" width="100" />
           <el-table-column prop="DESCRIPTION" label="描述" min-width="150" />
@@ -405,7 +410,7 @@ export default {
       },
       sourceDialog: { visible: false, name: '', loading: false, editor: null, fullscreen: false },
       sourceCaseSensitive: true,
-      historyDialog: { visible: false, name: '', loading: false, list: [], total: 0, pageNum: 1, pageSize: 20 },
+      historyDialog: { visible: false, name: '', loading: false, list: [], total: 0, pageNum: 1, pageSize: 20, historyType: 'manual' },
       historySourceDialog: { visible: false, name: '', loading: false, source: '', editor: null },
       detailDialog: {
         visible: false, name: '', loading: false,
@@ -590,13 +595,19 @@ export default {
       this.historyDialog.visible = true
       this.historyDialog.name = row.AUTOSCRIPT
       this.historyDialog.pageNum = 1
+      this.historyDialog.historyType = 'manual'
+      this.loadHistory()
+    },
+    handleHistoryTabChange() {
+      this.historyDialog.pageNum = 1
       this.loadHistory()
     },
     loadHistory() {
       this.historyDialog.loading = true
       this.historyDialog.list = []
       getAutoScriptHistory({
-        autoscript: this.historyDialog.name,
+        autoscript: '=' + this.historyDialog.name,
+        historyType: this.historyDialog.historyType === 'all' ? undefined : this.historyDialog.historyType,
         pageNum: this.historyDialog.pageNum,
         pageSize: this.historyDialog.pageSize
       }).then(res => {
