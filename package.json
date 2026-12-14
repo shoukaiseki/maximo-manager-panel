@@ -8,6 +8,7 @@
     "dev": "vue-cli-service serve",
     "loc": "vue-cli-service serve --mode loc",
     "hd": "vue-cli-service serve --mode hd",
+    "prod27": "vue-cli-service serve --mode prod27",
     "build:prod": "vue-cli-service build",
     "build:stage": "vue-cli-service build --mode staging",
     "preview": "node build/index.js --preview",

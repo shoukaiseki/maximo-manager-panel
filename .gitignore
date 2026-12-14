@@ -32,6 +32,7 @@ server/target/
 
 .env.development
 .env.hd
+.env.prod27
 
 javaapi
 javaapi/
@@ -39,6 +40,7 @@ javaapi/
 # Profile-specific backend config (e.g. app-dev.yml)
 server/src/main/resources/app-dev.yml
 server/src/main/resources/app-hd.yml
+server/src/main/resources/app-prod27.yml
 !server/src/main/resources/app.yml
 
 logs/
@@ -48,8 +50,10 @@ maximo-manager-panel.zip
 
 bin/run-solon-server-dev.bat
 bin/run-solon-server-hd.bat
+bin/run-solon-server-prod27.bat
 bin/run-web-dev.bat
 bin/run-web-hd.bat
+bin/run-web-prod27.bat
 
 *.swp
 
