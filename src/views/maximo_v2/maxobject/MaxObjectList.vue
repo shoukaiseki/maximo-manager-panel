@@ -73,6 +73,12 @@
       <el-checkbox v-model="importDialog.enableDelete" class="dm-deploy-checkbox">
         启用删除字段（JSON 中 delete:true 的属性会实际删除；默认只跳过不删除。delete:true 的行不导入多语言）
       </el-checkbox>
+      <el-checkbox v-model="importDialog.syncUniqueColumn" class="dm-deploy-checkbox">
+        同步主键列（以 JSON unqiueColumn 为准：新增对象直接使用自定义主键，已有对象把旧主键列就地改名）
+      </el-checkbox>
+      <el-checkbox v-model="importDialog.syncAttributes" class="dm-deploy-checkbox">
+        按 JSON 对齐属性（删除 JSON attributes 中不存在的属性；需同时勾选“启用删除字段”才会实际删除）
+      </el-checkbox>
       <div v-loading="importDialog.loading" element-loading-text="导入中...">
         <div ref="importMonacoContainer" style="height:340px;border:1px solid #dcdfe6"></div>
       </div>
@@ -136,7 +142,7 @@ export default {
         keyword: ''
       },
       todoSqlDialog: { visible: false, sql: '', editor: null },
-      importDialog: { visible: false, loading: false, error: '', text: '', dmDeploySet: false, importMl: true, enableDelete: false, result: null, rawResult: '' },
+      importDialog: { visible: false, loading: false, error: '', text: '', dmDeploySet: false, importMl: true, enableDelete: false, syncUniqueColumn: true, syncAttributes: false, result: null, rawResult: '' },
       importDetailDialog: { visible: false, activeTab: 'list', rows: [] },
       importRawEditor: null,
       importEditor: null,
@@ -266,7 +272,7 @@ select 1 from WFASSIGNMENT
     },
     // ===== 导入对象配置(SKS.AUTOSCRIPT.LIBRARY) =====
     openImportDialog() {
-      this.importDialog = { visible: true, loading: false, error: '', text: '', dmDeploySet: false, importMl: true, enableDelete: false, result: null, rawResult: '' }
+      this.importDialog = { visible: true, loading: false, error: '', text: '', dmDeploySet: false, importMl: true, enableDelete: false, syncUniqueColumn: true, syncAttributes: false, result: null, rawResult: '' }
     },
     onImportDialogOpened() {
       this.$nextTick(() => {
@@ -338,6 +344,14 @@ select 1 from WFASSIGNMENT
       // 勾选: 属性行 delete:true 执行实际删除; 默认 false 安全跳过
       if (d.enableDelete) {
         importParams._enableDelete = 'true'
+      }
+      // 勾选: 以 JSON unqiueColumn 为准对齐主键列(新增对象自定义主键/已有对象改名)
+      if (d.syncUniqueColumn) {
+        importParams._syncUniqueColumn = 'true'
+      }
+      // 勾选: 以 JSON attributes 为快照删除多余属性(实际删除仍需 enableDelete)
+      if (d.syncAttributes) {
+        importParams._syncAttributes = 'true'
       }
       // 勾选: 按 sks:langdata 导入所有语言(EN/ZH/JA 等); 取消勾选只导入结构
       if (d.importMl) {
