@@ -146,12 +146,13 @@
               <el-tag v-for="tag in (scope.row._matchType || '').split(', ')" :key="tag" size="mini" :type="matchTypeTag(tag)" style="margin-right:4px">{{ tag }}</el-tag>
             </template>
           </el-table-column>
-          <el-table-column label="操作" width="300" fixed="right">
+          <el-table-column label="操作" width="380" fixed="right">
             <template slot-scope="scope">
               <el-button type="text" size="small" @click="showDetail(scope.row)">详情</el-button>
               <el-button type="text" size="small" @click="showHistory(scope.row)">历史记录</el-button>
               <el-button type="text" size="small" @click="showSource(scope.row)">源码</el-button>
               <el-button type="text" size="small" @click="showAuditList(scope.row)">审计记录</el-button>
+              <el-button type="text" size="small" @click="openCompare(scope.row)">比较</el-button>
             </template>
           </el-table-column>
         </el-table>
@@ -626,6 +627,13 @@ export default {
     showAuditList(row) {
       this.auditDialog.autoscript = row.AUTOSCRIPT
       this.auditDialog.visible = true
+    },
+    // 跳转历史/审计记录比较页面
+    openCompare(row) {
+      this.$router.push({
+        path: '/maxsys/maxscriptcompare',
+        query: { autoscript: row.AUTOSCRIPT }
+      })
     },
     showHistoryDetail(row) {
       this.historySourceDialog.visible = true

@@ -233,6 +233,16 @@ public class MysqlDbConfig {
                     updated_at DATETIME DEFAULT CURRENT_TIMESTAMP ON UPDATE CURRENT_TIMESTAMP COMMENT '更新时间',
                     UNIQUE KEY uk_name (name)
                 ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci COMMENT='MXLogger日志管理组'
+                """,
+            """
+                CREATE TABLE IF NOT EXISTS appauth_group_filter (
+                    id BIGINT AUTO_INCREMENT PRIMARY KEY COMMENT '方案ID',
+                    name VARCHAR(200) NOT NULL COMMENT '方案名称',
+                    hidden_groups TEXT COMMENT '隐藏的安全组名称(JSON数组)',
+                    created_at DATETIME DEFAULT CURRENT_TIMESTAMP COMMENT '创建时间',
+                    updated_at DATETIME DEFAULT CURRENT_TIMESTAMP ON UPDATE CURRENT_TIMESTAMP COMMENT '更新时间',
+                    UNIQUE KEY uk_name (name)
+                ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci COMMENT='应用安全组授权隐藏安全组方案'
                 """
         };
 

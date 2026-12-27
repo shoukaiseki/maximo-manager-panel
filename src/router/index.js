@@ -192,6 +192,13 @@ export const constantRoutes = [
                 meta: { title: '脚本查询', icon: 'code', noCache: false }
             },
             {
+                path: 'maxscriptcompare',
+                hidden: true,
+                component: (resolve) => require(['/src/views/maximo/maxscript/AutoScriptCompare'], resolve),
+                name: 'AutoScriptCompare',
+                meta: { title: '脚本版本比较', activeMenu: '/maxsys/maxscript', noCache: false }
+            },
+            {
                 path: 'maxscriptaudit',
                 component: (resolve) => require(['/src/views/maximo/maxscript/AutoScriptAudit'], resolve),
                 name: 'AutoScriptAudit',
@@ -280,6 +287,12 @@ export const constantRoutes = [
                 component: (resolve) => require(['/src/views/maximo_v2/maxgroup/permission-export'], resolve),
                 name: 'SecurGroupPermissionExport',
                 meta: { title: '安全组应用权限导出', icon: 'lock', noCache: false }
+            },
+            {
+                path: 'appauth',
+                component: (resolve) => require(['/src/views/maximo_v2/appauth/index'], resolve),
+                name: 'AppAuthQuery',
+                meta: { title: '应用安全组授权查询', icon: 'lock', noCache: false }
             }
         ]
     },

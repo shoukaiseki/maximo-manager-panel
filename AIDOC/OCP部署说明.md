@@ -13,7 +13,29 @@
 | MySQL | 面板本地数据存储 |
 | 运维工具 | vim、bash-completion、curl 等，便于容器内排障 |
 
-部署使用的容器镜像已就绪，直接引用 3.1 的镜像地址即可；命名空间名称、集群域名、节点 IP、PVC 名称等仍请按实际环境替换。
+部署使用的容器镜像已就绪，直接引用 3.1 的镜像地址即可；命名空间、集群域名、节点 IP 等按实际环境替换，资源命名规则见 1.1。
+
+### 1.1 命名约定
+
+文档中的命令与 YAML 统一采用下表命名（以 dev 环境为准），部署到其他环境时整体替换前缀即可。
+
+| 对象 | 名称 | 说明 |
+|------|------|------|
+| 命名空间 | `mas-dev-manage` | dev 环境与 Maximo 同命名空间；独立项目场景可自建后整体替换 |
+| Deployment / Service | `dev-sksmas-tool` | 应用对象，Pod 名形如 `dev-sksmas-tool-7f8b5c498c-2bwrp` |
+| Pod 标签 | `app=dev-sksmas-tool` | Deployment selector、Service selector、NetworkPolicy podSelector 三处必须一致 |
+| 容器名 | `panel` | `oc logs` / `oc exec` / `oc rsync` 都要带 `-c panel` |
+| Route | `dev-sksmas-tool-route` | host `dev-sksmas-tool-mas-dev-manage.apps.<集群域名>`，edge 终止；另有仅作兼容保留的旧 Route `dev-panel-route` |
+| ServiceAccount | `dev-panel-sa` | 绑定 anyuid SCC |
+| PVC（面板数据） | `dev-panel-data` | 10Gi RWO `lvms-vg1`，容器内挂 `/var/lib/mysql` |
+| ConfigMap（nginx 模板） | `dev-panel-nginx-tpl` | 挂 `/etc/nginx/templates`，由 entrypoint 渲染成 `conf.d/default.conf` |
+| Secret（应用配置） | `dev-panel-secret` | DB2 口令、MySQL 口令、`SOLON_API_KEY` |
+
+命名规则：
+
+- 应用对象（Deployment、Service、Route、Pod 标签）用 `<环境>-sksmas-tool` 形态；24 段 test 环境对应 `test-panel`，27 段 prod 对应 `prod-sksmas-tool`（PVC `prod-main-pvc-sksmas-tool`）。
+- 存储、配置与 ServiceAccount 沿用早期 `dev-panel-*` 前缀，改名等于动 PVC——**PVC 换名会新建卷，MySQL 数据需要重新初始化**，所以这几类对象刻意保持原样。
+- 容器名固定 `panel`，与镜像内 nginx / Solon / MySQL 的 supervisord 进程组对应。
 
 ## 2. 前置条件
 
@@ -53,10 +75,12 @@ docker push <私有库地址>/jdk17_nginx_mysql:latest
 
 ## 4. OCP 部署
 
-### 4.1 创建项目
+### 4.1 进入命名空间
+
+dev 环境与 Maximo 同处 `mas-dev-manage`，直接切过去即可；若是独立集群或独立项目，先 `oc new-project <项目名>`，再把下文所有 `mas-dev-manage` 替换成该项目名。
 
 ```bash
-oc new-project maximo-manager-panel
+oc project mas-dev-manage
 ```
 
 ### 4.2 创建 ServiceAccount 并绑定 anyuid SCC
@@ -64,9 +88,11 @@ oc new-project maximo-manager-panel
 面板容器以 root 启动 supervisord，需要授予 `anyuid` SCC：
 
 ```bash
-oc create sa maximo-manager-panel-sa -n maximo-manager-panel
-oc adm policy add-scc-to-user anyuid -z maximo-manager-panel-sa -n maximo-manager-panel
+oc create sa dev-panel-sa -n mas-dev-manage
+oc adm policy add-scc-to-user anyuid -z dev-panel-sa -n mas-dev-manage
 ```
+
+> 未绑 anyuid 时，容器内 entrypoint 写 `/etc/nginx/conf.d` 会 `Permission denied`，Pod 反复重启。补绑后 `oc rollout restart` 即可。
 
 ### 4.3 创建 ImagePullSecret（仅私有仓库需要）
 
@@ -77,9 +103,9 @@ oc create secret docker-registry acr-secret \
   --docker-server=<私有库地址> \
   --docker-username=<私有库账号> \
   --docker-password=<私有库访问凭证> \
-  -n maximo-manager-panel
+  -n mas-dev-manage
 
-oc patch serviceaccount maximo-manager-panel-sa -n maximo-manager-panel \
+oc patch serviceaccount dev-panel-sa -n mas-dev-manage \
   -p '{"imagePullSecrets": [{"name": "acr-secret"}]}'
 ```
 
@@ -89,29 +115,21 @@ oc patch serviceaccount maximo-manager-panel-sa -n maximo-manager-panel \
 apiVersion: apps/v1
 kind: Deployment
 metadata:
-  name: maximo-manager-panel
-  namespace: maximo-manager-panel
+  name: dev-sksmas-tool
+  namespace: mas-dev-manage
   labels:
-    app: maximo-manager-panel
+    app: dev-sksmas-tool
 spec:
   replicas: 1
   selector:
     matchLabels:
-      app: maximo-manager-panel
+      app: dev-sksmas-tool
   template:
     metadata:
       labels:
-        app: maximo-manager-panel
+        app: dev-sksmas-tool
     spec:
-      serviceAccountName: maximo-manager-panel-sa
-      initContainers:
-        # 如需在启动前初始化共享目录，可在此声明 init 容器
-        - name: init-dirs
-          image: crpi-k3zustt1jsdfcw7c.cn-hangzhou.personal.cr.aliyuncs.com/shoukaiseki/jdk17_nginx_mysql:latest
-          command: ["sh", "-c", "mkdir -p /shared && chmod -R 777 /shared"]
-          volumeMounts:
-            - name: shared
-              mountPath: /shared
+      serviceAccountName: dev-panel-sa
       containers:
         - name: panel
           image: crpi-k3zustt1jsdfcw7c.cn-hangzhou.personal.cr.aliyuncs.com/shoukaiseki/jdk17_nginx_mysql:latest
@@ -119,8 +137,13 @@ spec:
             - name: http
               containerPort: 80
           volumeMounts:
-            - name: shared
-              mountPath: /shared
+            # 面板 MySQL 数据目录；首次启动会自动初始化表结构
+            - name: data
+              mountPath: /var/lib/mysql
+            # nginx 模板由 ConfigMap 提供，entrypoint 用 envsubst 渲染到 conf.d/default.conf
+            - name: nginx-tpl
+              mountPath: /etc/nginx/templates
+              readOnly: true
           # 按需开启存活/就绪探针
           # readinessProbe:
           #   httpGet:
@@ -129,21 +152,26 @@ spec:
           #   initialDelaySeconds: 10
           #   periodSeconds: 10
       volumes:
-        - name: shared
+        - name: data
           # 若使用 ReadWriteOnce(RWO) 的共享 PVC，请配合 podAffinity 固定到 PVC 所在节点，
           # 避免跨节点挂载产生 Multi-Attach 错误，详见 6.2
           persistentVolumeClaim:
-            claimName: <共享PVC名称>
+            claimName: dev-panel-data
+        - name: nginx-tpl
+          configMap:
+            name: dev-panel-nginx-tpl
 ```
 
-> 若不需要共享存储，直接删除 `initContainers`、`volumeMounts`、`volumes` 部分即可。
+> 如需在启动前初始化共享目录，可另加 initContainer；不需要共享存储时，删掉 `volumeMounts` / `volumes` 即可。
+>
+> 改 `default.conf` 不要直接进容器改——容器内 `/etc/nginx/conf.d` 每次启动都由模板重新生成，改 ConfigMap `dev-panel-nginx-tpl` 后 `oc rollout restart` 才生效。
 
 ### 4.5 创建 Service
 
 ```bash
-oc create service clusterip maximo-manager-panel \
+oc create service clusterip dev-sksmas-tool \
   --tcp=80:80 \
-  -n maximo-manager-panel
+  -n mas-dev-manage
 ```
 
 或使用 YAML：
@@ -152,11 +180,11 @@ oc create service clusterip maximo-manager-panel \
 apiVersion: v1
 kind: Service
 metadata:
-  name: maximo-manager-panel
-  namespace: maximo-manager-panel
+  name: dev-sksmas-tool
+  namespace: mas-dev-manage
 spec:
   selector:
-    app: maximo-manager-panel
+    app: dev-sksmas-tool
   ports:
     - name: http
       port: 80
@@ -167,18 +195,18 @@ spec:
 ### 4.6 创建 Route（edge 终止）
 
 ```bash
-oc create route edge maximo-manager-panel \
-  --service=maximo-manager-panel \
+oc create route edge dev-sksmas-tool-route \
+  --service=dev-sksmas-tool \
   --port=http \
-  -n maximo-manager-panel
+  -n mas-dev-manage
 ```
 
 创建后查看访问地址：
 
 ```bash
-oc get route maximo-manager-panel -n maximo-manager-panel
-# NAME                   HOST/PORT                                            ...
-# maximo-manager-panel   maximo-manager-panel-maximo-manager-panel.apps.<集群域名>
+oc get route dev-sksmas-tool-route -n mas-dev-manage
+# NAME                    HOST/PORT                                                      ...
+# dev-sksmas-tool-route   dev-sksmas-tool-mas-dev-manage.apps.<集群域名>
 ```
 
 ### 4.7 NetworkPolicy 放行入口流量（关键）
@@ -191,12 +219,12 @@ oc get route maximo-manager-panel -n maximo-manager-panel
 apiVersion: networking.k8s.io/v1
 kind: NetworkPolicy
 metadata:
-  name: allow-from-openshift-ingress-to-panel
-  namespace: maximo-manager-panel
+  name: allow-from-ingress-to-sksmas-tool
+  namespace: mas-dev-manage
 spec:
   podSelector:
     matchLabels:
-      app: maximo-manager-panel
+      app: dev-sksmas-tool
   policyTypes:
     - Ingress
   ingress:
@@ -222,25 +250,27 @@ spec:
 oc apply -f allow-ingress.yaml
 ```
 
+> 面板还需要访问 DB2 与外部接口，若命名空间有 egress deny-all，另建一条 egress 策略（dev 环境为 `dev-sksmas-tool-egress`）。
+
 ## 5. 访问验证
 
 ```bash
 # 1) 检查 Pod 就绪
-oc get pods -n maximo-manager-panel -o wide
+oc get pods -n mas-dev-manage -l app=dev-sksmas-tool -o wide
 
 # 2) 集群内通过 Service 访问（应返回 200）
-oc exec -n maximo-manager-panel deploy/maximo-manager-panel -- \
+oc exec -n mas-dev-manage deploy/dev-sksmas-tool -c panel -- \
   curl -s -o /dev/null -w '%{http_code}\n' \
-  http://maximo-manager-panel.maximo-manager-panel.svc:80/
+  http://dev-sksmas-tool.mas-dev-manage.svc:80/
 
 # 3) 通过 Router 侧验证（模拟外部访问链路，应返回 200）
 oc exec -n openshift-ingress deploy/router-default -- \
   curl -s -o /dev/null -w '%{http_code}\n' \
-  -H 'Host: maximo-manager-panel-maximo-manager-panel.apps.<集群域名>' \
+  -H 'Host: dev-sksmas-tool-mas-dev-manage.apps.<集群域名>' \
   http://<Pod IP>:80/
 
 # 4) 浏览器访问 Route 地址
-open https://maximo-manager-panel-maximo-manager-panel.apps.<集群域名>
+open https://dev-sksmas-tool-mas-dev-manage.apps.<集群域名>
 ```
 
 ## 6. 常见问题排查
@@ -253,10 +283,10 @@ open https://maximo-manager-panel-maximo-manager-panel.apps.<集群域名>
 
 ```bash
 # 看 Pod/Service/Endpoints 是否都有
-oc get pods,svc,endpoints -n maximo-manager-panel
+oc get pods,svc,endpoints -n mas-dev-manage -l app=dev-sksmas-tool
 
 # 看项目内是否默认拒绝全部流量的 NetworkPolicy
-oc get networkpolicy -n maximo-manager-panel
+oc get networkpolicy -n mas-dev-manage
 
 # 从 Router 侧测试到 Pod 的连通性（对比同/跨节点）
 oc exec -n openshift-ingress deploy/router-default -- \
@@ -301,23 +331,23 @@ spec:
 
 ```bash
 # 查看部署状态与事件
-oc get deploy,rs,pods -n maximo-manager-panel
-oc get events -n maximo-manager-panel --sort-by=.lastTimestamp | tail -20
+oc get deploy,rs,pods -n mas-dev-manage -l app=dev-sksmas-tool
+oc get events -n mas-dev-manage --sort-by=.lastTimestamp | tail -20
 
 # 查看日志
-oc logs deploy/maximo-manager-panel -n maximo-manager-panel
+oc logs deploy/dev-sksmas-tool -c panel -n mas-dev-manage
 
 # 进入容器
-oc exec -it deploy/maximo-manager-panel -n maximo-manager-panel -- /bin/bash
+oc exec -it deploy/dev-sksmas-tool -c panel -n mas-dev-manage -- /bin/bash
 
 # 滚动更新
-oc rollout restart deploy/maximo-manager-panel -n maximo-manager-panel
+oc rollout restart deploy/dev-sksmas-tool -n mas-dev-manage
 
 # 回滚
-oc rollout undo deploy/maximo-manager-panel -n maximo-manager-panel
+oc rollout undo deploy/dev-sksmas-tool -n mas-dev-manage
 
-# 删除
-oc delete project maximo-manager-panel
+# 删除应用对象（PVC dev-panel-data 与 Secret、ConfigMap 需单独处理，删 PVC 会丢 MySQL 数据）
+oc delete deploy,svc,route -l app=dev-sksmas-tool -n mas-dev-manage
 ```
 
 ## 修改代码后更新到ocp
@@ -326,11 +356,11 @@ rem 1) 查看 dev Pod 名称，复制输出中的 Pod 名，替换下面命令�
 set OCP_NAMESPACE=mas-dev-manage
 oc get pod -n %OCP_NAMESPACE% -l app=dev-sksmas-tool
 
-rem 根据查询的pod名称,设置实际的值
-set OCP_PODNAME=dev-sksmas-tool-7cfb776f69-t8fqg
+rem 根据查询的pod名称,设置实际的值（Pod 名随每次重建变化）
+set OCP_PODNAME=dev-sksmas-tool-7f8b5c498c-2bwrp
 
-rem 2) 上传前端产物 dist -> 容器内 /usr/share/nginx/html
-oc rsync .\dist\ %OCP_PODNAME%:/usr/share/nginx/html/ -n %OCP_NAMESPACE% -c panel
+rem 2) 上传前端产物 dist-masdev（--mode masdev 构建）-> 容器内 /usr/share/nginx/html
+oc rsync .\dist-masdev\ %OCP_PODNAME%:/usr/share/nginx/html/ -n %OCP_NAMESPACE% -c panel
 
 rem 3) 上传后端产物 app -> 容器内 /app
 oc rsync .\server\target\lib\ %OCP_PODNAME%:/app/lib/ -n %OCP_NAMESPACE% -c panel
@@ -340,4 +370,3 @@ oc cp .\server\target\solon-server-1.0.0.jar %OCP_PODNAME%:/app/solon-server-1.0
 rem 4) 重建 Pod，让 entrypoint 重新渲染 nginx 配置、后端找到 jar 启动
 oc delete pod %OCP_PODNAME% -n %OCP_NAMESPACE%
 ```
-

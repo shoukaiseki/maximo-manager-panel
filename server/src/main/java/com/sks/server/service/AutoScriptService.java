@@ -630,8 +630,15 @@ public class AutoScriptService {
         List<Object> params = new ArrayList<>();
 
         if (autoscript != null && !autoscript.trim().isEmpty()) {
-            whereSql.append(" AND a.AUTOSCRIPT LIKE ?");
-            params.add("%" + autoscript.trim().toUpperCase() + "%");
+            // 支持 =APPBEAN.IBM_RL 精确匹配(比较页面按脚本名取全部记录), 否则模糊搜索
+            String scriptName = autoscript.trim();
+            if (scriptName.startsWith("=")) {
+                whereSql.append(" AND UPPER(TRIM(a.AUTOSCRIPT)) = ?");
+                params.add(scriptName.substring(1).trim().toUpperCase());
+            } else {
+                whereSql.append(" AND a.AUTOSCRIPT LIKE ?");
+                params.add("%" + scriptName.toUpperCase() + "%");
+            }
         }
         if (source != null && !source.trim().isEmpty()) {
             whereSql.append(" AND a.SOURCE LIKE ?");
