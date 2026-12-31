@@ -32,6 +32,7 @@ server/target/
 
 .env.development
 .env.hd
+.env.masdev
 .env.prod27
 
 javaapi
